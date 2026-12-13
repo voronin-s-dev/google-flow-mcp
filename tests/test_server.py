@@ -25,6 +25,7 @@ async def test_mcp_registered_tools():
         "flow_extend_video",
         "flow_upscale_image",
         "flow_edit_image",
+        "flow_list_layers",
         "flow_finalize_asset",
         "flow_regenerate_tile",
         "flow_list_projects",

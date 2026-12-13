@@ -1,0 +1,26 @@
+{
+  "name": "flow_list_layers",
+  "description": "\nОткрывает изображение в редакторе Google Flow и возвращает список автоматически\nопределённых слоёв/сегментов (без расхода квот генерации).\n\n:param tile_index: Индекс плитки изображения (-1 для последнего сгенерированного).\n:param timeout_seconds: Максимальное время ожидания поиска сегментов (по умолчанию 15 секунд).\n",
+  "parameters": {
+    "properties": {
+      "tile_index": {
+        "default": -1,
+        "title": "Tile Index",
+        "type": "integer"
+      },
+      "timeout_seconds": {
+        "default": 15,
+        "title": "Timeout Seconds",
+        "type": "integer"
+      }
+    },
+    "title": "flow_list_layersArguments",
+    "type": "object"
+  },
+  "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": true
+  }
+}

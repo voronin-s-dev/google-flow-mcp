@@ -1,9 +1,10 @@
 {
   "name": "flow_edit_image",
-  "description": "\nВнести правки в ранее сгенерированное изображение или сгенерировать вариацию по референсу.\n\n:param prompt: Описание изменений или уточняющий промпт на английском языке.\n:param tile_index: Индекс плитки с исходным изображением (-1 для последнего сгенерированного).\n:param reference_image: Локальный путь к новому референсному изображению (если заменяет плитку).\n:param aspect_ratio: Новое соотношение сторон: '16:9', '9:16', '1:1', '4:3'.\n:param model_name: Модель: 'nano_banana_2.1', 'nano_banana_pro', 'nano_banana_2_lite'.\n:param upscale_2k: Если True, запрашивает результат в разрешении 2K.\n:param output_dir: Папка для сохранения файлов (по умолчанию: ./outputs).\n:param timeout_seconds: Максимальное время ожидания (по умолчанию 90 секунд).\n",
+  "description": "\nВнести правки в ранее сгенерированное изображение, отредактировать конкретный слой/сегмент\nили сгенерировать вариацию по референсу.\n\n:param prompt: Описание изменений или уточняющий промпт на английском языке (для edit_mode='delete'/'extract' можно оставить пустым).\n:param tile_index: Индекс плитки с исходным изображением (-1 для последнего сгенерированного).\n:param reference_image: Локальный путь к новому референсному изображению (если заменяет плитку).\n:param aspect_ratio: Новое соотношение сторон.\n:param model_name: Модель: 'nano_banana_3', 'nano_banana_2.1', 'nano_banana_2_lite'.\n:param layer: Название сегмента/слоя из flow_list_layers (напр. 'Person', 'Exercise ball', 'Wall') для точечного редактирования.\n:param edit_mode: Режим редактирования слоя: 'edit' (изменить), 'extract' (извлечь), 'color' (цвет), 'delete' (удалить).\n:param upscale_2k: Если True, запрашивает результат в разрешении 2K.\n:param output_dir: Папка для сохранения файлов (по умолчанию: ./outputs).\n:param timeout_seconds: Максимальное время ожидания (по умолчанию 90 секунд).\n",
   "parameters": {
     "properties": {
       "prompt": {
+        "default": "",
         "title": "Prompt",
         "type": "string"
       },
@@ -23,8 +24,18 @@
         "type": "string"
       },
       "model_name": {
-        "default": "nano_banana_2.1",
+        "default": "nano_banana_3",
         "title": "Model Name",
+        "type": "string"
+      },
+      "layer": {
+        "default": "",
+        "title": "Layer",
+        "type": "string"
+      },
+      "edit_mode": {
+        "default": "edit",
+        "title": "Edit Mode",
         "type": "string"
       },
       "upscale_2k": {
@@ -43,9 +54,6 @@
         "type": "integer"
       }
     },
-    "required": [
-      "prompt"
-    ],
     "title": "flow_edit_imageArguments",
     "type": "object"
   },

@@ -134,39 +134,39 @@ def ensure_in_project(page) -> bool:
 
 def ensure_media_mode(page, media_type: str = "image") -> bool:
     """
-    Переключает режим генерации между 'image' и 'video' в интерфейсе Flow.
+    В новом интерфейсе Google Flow агент автоматически определяет тип генерации из промпта
+    и использует настройки из 'Изображения по умолчанию' / 'Настройки видео по умолчанию'.
+    Левая боковая панель (dashboard/image/movie) только фильтрует холст, поэтому не нажимаем её.
     """
-    target = media_type.lower().strip()
-    label = "Video" if target == "video" else "Image"
-    ru_label = "Видео" if target == "video" else "Изображение"
+    return True
 
-    # Способ 1: Прямые кнопки на левой панели или холсте
-    mode_selectors = [
-        page.get_by_role("button", name=label),
-        page.get_by_role("button", name=ru_label),
-        page.locator(f"button[aria-label*='{label}' i]"),
-        page.locator(f"button[aria-label*='{ru_label}' i]"),
-        page.locator(f"[data-testid*='mode-{target}']"),
-        page.locator("button:has(mat-icon:has-text('movie'))") if target == "video" else page.locator("button:has(mat-icon:has-text('dashboard'))")
-    ]
-    for btn_loc in mode_selectors:
-        btn = btn_loc.first
-        try:
-            if btn.is_visible(timeout=600):
-                is_active = (
-                    btn.get_attribute("aria-pressed") == "true" or
-                    btn.get_attribute("aria-selected") == "true" or
-                    "active" in (btn.get_attribute("class") or "").lower() or
-                    "selected" in (btn.get_attribute("class") or "").lower()
-                )
-                if not is_active:
-                    btn.click()
-                    page.wait_for_timeout(600)
-                return True
-        except Exception:
-            pass
-
-    return False
+def _resolve_model_pattern(model_name: str, is_video: bool) -> str:
+    """Возвращает regex-паттерн для выбора модели в радио-списке Google Flow."""
+    key = model_name.strip().lower().replace("-", "_").replace(" ", "_")
+    if is_video:
+        mapping = {
+            "omni_1.2_flash": r"Omni\s+1\.2\s+Flash",
+            "omni_1_2_flash": r"Omni\s+1\.2\s+Flash",
+            "omni": r"Omni\s+1\.2\s+Flash",
+            "veo_3.1_lite": r"Veo\s+3\.1",
+            "veo_3_1_lite": r"Veo\s+3\.1",
+            "veo_3.1": r"Veo\s+3\.1",
+            "veo": r"Veo\s+3\.1",
+        }
+    else:
+        mapping = {
+            "nano_banana_3": r"Nano\s+Banana\s+3\b",
+            "nano_banana_pro": r"Nano\s+Banana\s+3\b",
+            "banana_3": r"Nano\s+Banana\s+3\b",
+            "nano_banana_2.1": r"Nano\s+Banana\s+2\.1\b",
+            "nano_banana_2_1": r"Nano\s+Banana\s+2\.1\b",
+            "nano_banana_2_lite": r"Nano\s+Banana\s+2\s+Lite\b",
+            "nano_banana_2.0_lite": r"Nano\s+Banana\s+2\s+Lite\b",
+            "nano_banana_lite": r"Nano\s+Banana\s+2\s+Lite\b",
+        }
+    if key in mapping:
+        return mapping[key]
+    return re.escape(model_name.strip().replace("_", " "))
 
 def configure_generation_settings(
     page,
@@ -176,135 +176,143 @@ def configure_generation_settings(
     model_name: Optional[str] = None
 ) -> bool:
     """
-    Унифицированная и отказоустойчивая настройка параметров генерации в Google Flow (RU/EN).
-    Открывает сайдбар настроек агента, выставляет соотношение сторон, мультипликатор батча,
-    модель, нажимает 'Сохранить' и закрывает сайдбар.
+    Унифицированная настройка параметров генерации в обновленном Google Flow (RU/EN).
+    Открывает 'Настройки агента', при необходимости отключает подтверждение видео,
+    переходит в подраздел 'Изображения по умолчанию' или 'Настройки видео по умолчанию',
+    выставляет модель, соотношение сторон, батч и возвращается в чат агента.
     """
     is_video = media_type.lower().strip() == "video"
     print(f"[*] Настройка параметров Google Flow: media_type='{media_type}', ratio={aspect_ratio}, batch={batch_count}, model={model_name}")
 
-    if not aspect_ratio and batch_count <= 1 and not model_name:
+    if not aspect_ratio and batch_count <= 1 and not model_name and not is_video:
         return True
 
     try:
-        # 1. Проверяем, открыт ли уже сайдбар настроек (.settings-section)
-        if not page.locator(".settings-section").first.is_visible(timeout=400):
-            tune_selectors = [
+        # 1. Открываем 'Настройки агента', если ещё не открыты
+        if not page.locator("button.image-defaults-row, button.video-defaults-row").first.is_visible(timeout=500):
+            settings_selectors = [
+                "button[aria-label*='Настройки агента' i]",
+                "button[aria-label*='Agent settings' i]",
                 "flow-base-prompt-box button:has-text('tune')",
                 "flow-base-prompt-box button:has(mat-icon:has-text('tune'))",
-                "flow-base-prompt-box button[aria-label*='Настройки' i]",
-                "flow-base-prompt-box button[aria-label*='Settings' i]",
-                "button:has(mat-icon:has-text('tune'))"
             ]
-            tune_btn = None
-            for sel in tune_selectors:
+            settings_btn = None
+            for sel in settings_selectors:
                 btn = page.locator(sel).first
                 try:
                     if btn.is_visible(timeout=800):
-                        tune_btn = btn
+                        settings_btn = btn
                         break
                 except Exception:
                     pass
 
-            if not tune_btn:
-                print("[-] Предупреждение: Кнопка 'Настройки' (tune) в prompt-box не найдена.")
+            if not settings_btn:
+                print("[-] Предупреждение: Кнопка 'Настройки агента' не найдена.")
                 return False
 
-            tune_btn.click()
+            settings_btn.click(force=True)
             page.wait_for_timeout(800)
 
-        # Ожидаем появления секций настроек
-        page.locator(".settings-section").first.wait_for(state="visible", timeout=6000)
+        page.locator("button.image-defaults-row, button.video-defaults-row").first.wait_for(state="visible", timeout=6000)
 
-        # 2. Определяем нужную секцию настроек (изображения или видео)
-        section = None
+        # 2. Для видео отключаем запрос подтверждения ('Подтверждать перед созданием' -> 'Никогда')
         if is_video:
-            sec_candidates = page.locator(".settings-section").filter(has_text=re.compile(r"видео|video", re.I)).all()
-            if sec_candidates:
-                section = sec_candidates[0]
-            else:
-                secs = page.locator(".settings-section").all()
-                if len(secs) >= 3:
-                    section = secs[2]
-        else:
-            sec_candidates = page.locator(".settings-section").filter(has_text=re.compile(r"изображен|image", re.I)).all()
-            if sec_candidates:
-                section = sec_candidates[0]
-            else:
-                sec_with_ratios = page.locator(".settings-section").filter(has_text="4:3").all()
-                if sec_with_ratios:
-                    section = sec_with_ratios[0]
-                else:
-                    secs = page.locator(".settings-section").all()
-                    if len(secs) >= 2:
-                        section = secs[1]
+            confirm_sec = page.locator(".settings-section").filter(has_text=re.compile(r"Подтверждать перед созданием|Confirm before", re.I)).first
+            if confirm_sec.is_visible(timeout=800):
+                never_btn = confirm_sec.locator("[role='radio']").filter(has_text=re.compile(r"Никогда|Never", re.I)).first
+                if never_btn.is_visible(timeout=800) and never_btn.get_attribute("aria-checked") != "true":
+                    never_btn.click(force=True)
+                    page.wait_for_timeout(300)
+                    print("[+] Включен режим генерации видео без подтверждения ('Никогда').")
 
-        if not section:
-            print(f"[-] Предупреждение: Секция настроек для '{media_type}' не найдена в сайдбаре.")
+        # 3. Переходим в подраздел настроек по умолчанию
+        row_sel = "button.video-defaults-row" if is_video else "button.image-defaults-row"
+        row_btn = page.locator(row_sel).first
+        if not row_btn.is_visible(timeout=1500):
+            print(f"[-] Предупреждение: Строка '{row_sel}' не найдена в настройках агента.")
             return False
 
-        # 3. Выбор соотношения сторон
+        row_btn.click(force=True)
+        page.wait_for_timeout(800)
+        page.locator(".settings-section").first.wait_for(state="visible", timeout=5000)
+
+        # 4. Выбор модели (label.radio-option)
+        if model_name:
+            pattern = _resolve_model_pattern(model_name, is_video=is_video)
+            model_opt = page.locator("label.radio-option").filter(has_text=re.compile(pattern, re.I)).first
+            if model_opt.is_visible(timeout=1200):
+                cls = model_opt.get_attribute("class") or ""
+                if "radio-option-selected" not in cls:
+                    model_opt.click(force=True)
+                    page.wait_for_timeout(300)
+                    print(f"[+] Модель '{model_name}' выбрана.")
+                else:
+                    print(f"[+] Модель '{model_name}' уже активна.")
+            else:
+                print(f"[!] Модель '{model_name}' не найдена в списке radio-option (используется текущая).")
+
+        # 5. Выбор соотношения сторон
         if aspect_ratio:
             ratio = validate_aspect_ratio(aspect_ratio)
             if ratio:
-                ratio_toggle = section.locator(f"mat-button-toggle:has-text('{ratio}'), button:has-text('{ratio}')").first
-                if ratio_toggle.is_visible(timeout=1500):
-                    cls = ratio_toggle.get_attribute("class") or ""
-                    if "checked" not in cls:
-                        ratio_toggle.click()
-                        page.wait_for_timeout(300)
-                        cls_after = ratio_toggle.get_attribute("class") or ""
-                        print(f"[+] Соотношение сторон '{ratio}' успешно выбрано (checked: {'checked' in cls_after})")
+                ar_menu_btn = page.locator("button.aspect-ratio-menu-trigger").first
+                if ar_menu_btn.is_visible(timeout=1000):
+                    cur_ar = (ar_menu_btn.get_attribute("aria-label") or ar_menu_btn.inner_text() or "").strip()
+                    if not re.search(rf"(?:^|\s){re.escape(ratio)}(?:\s|$)", cur_ar):
+                        ar_menu_btn.click(force=True)
+                        page.wait_for_timeout(500)
+                        menu_items = page.locator(".cdk-overlay-container [role='menuitem'], .cdk-overlay-container button.mat-mdc-menu-item")
+                        target_item = menu_items.filter(has_text=re.compile(rf"(?:^|\s){re.escape(ratio)}(?:\s|$)")).first
+                        if target_item.is_visible(timeout=1500):
+                            target_item.click(force=True)
+                            page.wait_for_timeout(400)
+                            print(f"[+] Соотношение сторон '{ratio}' выбрано через меню.")
+                        else:
+                            page.keyboard.press("Escape")
+                            raise RuntimeError(f"Соотношение сторон '{ratio}' не найдено в выпадающем меню Google Flow.")
                     else:
                         print(f"[+] Соотношение сторон '{ratio}' уже активно.")
                 else:
-                    print(f"[-] Ошибка: Кнопка соотношения сторон '{ratio}' не найдена в секции {media_type}.")
-                    raise RuntimeError(f"Кнопка соотношения сторон '{ratio}' не найдена в интерфейсе Google Flow.")
+                    # Для видео используются toggle/radio кнопки (16:9 и 9:16)
+                    ar_sec = page.locator(".settings-section").filter(has_text=re.compile(r"Соотношение сторон|Aspect ratio", re.I)).first
+                    ratio_toggle = ar_sec.locator("[role='radio']").filter(has_text=ratio).first
+                    if ratio_toggle.is_visible(timeout=1200):
+                        if ratio_toggle.get_attribute("aria-checked") != "true" and "checked" not in (ratio_toggle.get_attribute("class") or ""):
+                            ratio_toggle.click(force=True)
+                            page.wait_for_timeout(300)
+                        print(f"[+] Соотношение сторон '{ratio}' выбрано.")
+                    elif is_video:
+                        print(f"[!] Видео в Google Flow поддерживает только 16:9 и 9:16; '{ratio}' пропущено.")
+                    else:
+                        raise RuntimeError(f"Кнопка соотношения сторон '{ratio}' не найдена в интерфейсе Google Flow.")
 
-        # 4. Выбор множителя батча (x1, x2, x3, x4)
+        # 6. Выбор множителя батча (x1, x2, x3, x4)
         if batch_count and batch_count in (1, 2, 3, 4):
             target_batch = f"x{batch_count}"
-            batch_toggle = section.locator(f"mat-button-toggle:has-text('{target_batch}'), button:has-text('{target_batch}')").first
+            batch_sec = page.locator(".settings-section").filter(has_text=re.compile(r"Количество результатов|Outputs|Results", re.I)).first
+            batch_toggle = batch_sec.locator("[role='radio']").filter(
+                has_text=re.compile(rf"^{re.escape(target_batch)}$")
+            ).first
             if batch_toggle.is_visible(timeout=1000):
-                cls = batch_toggle.get_attribute("class") or ""
-                if "checked" not in cls:
-                    batch_toggle.click()
+                if batch_toggle.get_attribute("aria-checked") != "true" and "checked" not in (batch_toggle.get_attribute("class") or ""):
+                    batch_toggle.click(force=True)
                     page.wait_for_timeout(300)
                     print(f"[+] Множитель батча '{target_batch}' активирован.")
 
-        # 5. Выбор модели (если передан и дропдаун доступен)
-        if model_name:
-            model_btn = section.locator("button:has-text('Banana'), button:has-text('Omni'), [class*='model'], button:has(mat-icon:has-text('arrow_drop_down'))").first
-            if model_btn.is_visible(timeout=1000):
-                cur_text = (model_btn.inner_text() or "").lower()
-                clean_target = model_name.lower().replace("_", " ").replace("-", " ")
-                # Если модель уже соответствует, не открываем меню
-                if clean_target not in cur_text and not ("banana" in cur_text and "banana" in clean_target):
-                    model_btn.click()
-                    page.wait_for_timeout(600)
-                    target_choice = page.locator(f".cdk-overlay-pane button:has-text('{model_name}'), .cdk-overlay-pane [role='menuitem']:has-text('{model_name}')").first
-                    if target_choice.is_visible(timeout=1500):
-                        target_choice.click()
-                        page.wait_for_timeout(300)
-                        print(f"[+] Модель '{model_name}' успешно выбрана.")
-                    else:
-                        page.keyboard.press("Escape")
-                        page.wait_for_timeout(300)
-                else:
-                    print(f"[+] Модель '{model_name}' уже активна: {cur_text.strip()}.")
+        # 7. Возвращаемся из подраздела в 'Настройки агента' и затем обратно в чат агента
+        back_sel = "button[aria-label='Назад'], button[aria-label='Back']"
+        back_btn = page.locator(back_sel).last
+        if back_btn.is_visible(timeout=1000):
+            back_btn.click(force=True)
+            page.wait_for_timeout(500)
 
-        # 6. Сохранение настроек
-        save_btn = page.locator("button:has-text('Сохранить'), button:has-text('Save')").first
-        if save_btn.is_visible(timeout=1500):
-            save_btn.click(force=True)
-            page.wait_for_timeout(800)
-            print("[+] Настройки Google Flow сохранены в проекте.")
-
-        # 7. Закрываем сайдбар чата, если он открылся
-        close_btn = page.locator("button[aria-label*='Закрыть' i], button[aria-label*='Close' i], button:has(mat-icon:has-text('close'))").first
-        if close_btn.is_visible(timeout=800):
-            close_btn.click(force=True)
-            page.wait_for_timeout(300)
+        if page.locator("button.image-defaults-row").first.is_visible(timeout=1500):
+            summary = page.locator(row_sel).first.inner_text().replace("\n", " | ")
+            print(f"[+] Активные настройки ({media_type}): {summary}")
+            back_btn2 = page.locator(back_sel).last
+            if back_btn2.is_visible(timeout=1000):
+                back_btn2.click(force=True)
+                page.wait_for_timeout(500)
 
         return True
     except Exception as e:
@@ -574,7 +582,7 @@ def generate_flow_media(
     expand_prompt_flag: bool = False,
     upscale_2k: bool = False,
     edit_tile_index: int = None,
-    model_name: str = "nano_banana_2.1",
+    model_name: Optional[str] = None,
     timeout_sec: int = 90
 ) -> Dict[str, Any]:
     """
@@ -603,7 +611,7 @@ def generate_flow_media(
 
             ensure_media_mode(page, media_type=media_type)
 
-            if model_name or aspect_ratio or (media_type == "image" and batch_count > 1):
+            if model_name or aspect_ratio or batch_count > 1 or media_type == "video":
                 configure_generation_settings(
                     page,
                     media_type=media_type,
@@ -612,8 +620,10 @@ def generate_flow_media(
                     model_name=model_name
                 )
 
-            if media_type == "video":
-                set_video_audio_mode(page, mute_audio=mute_audio)
+            if media_type == "video" and mute_audio:
+                if not set_video_audio_mode(page, mute_audio=mute_audio):
+                    if "without audio" not in effective_prompt.lower():
+                        effective_prompt = f"{effective_prompt}, without audio, silent video, no sound"
 
             if edit_tile_index is not None:
                 select_tile_for_editing(page, tile_index=edit_tile_index)
@@ -731,7 +741,14 @@ def generate_flow_media(
                         dest_2k = out_path / f"flow_2k_{timestamp}_{idx}{ext}"
                         if upscale_image_fast_2k(base_dest, dest_2k):
                             saved_files.append(str(dest_2k))
-                            print(f"[SAVED 2K] {dest_2k} (2048x2048)")
+                            res_2k = "2K"
+                            if HAS_PIL:
+                                try:
+                                    with Image.open(dest_2k) as img2k:
+                                        res_2k = f"{img2k.width}x{img2k.height}"
+                                except Exception:
+                                    pass
+                            print(f"[SAVED 2K] {dest_2k} ({res_2k})")
 
             return {
                 "success": len(saved_files) > 0,
@@ -1017,6 +1034,62 @@ def upscale_flow_image(
             if browser:
                 browser.close()
 
+def _open_tile_in_editor(page, tile_index: int = -1) -> None:
+    """Открывает указанную плитку изображения в редакторе Google Flow (flow-image-stage-editor)."""
+    tiles = page.locator("div.image-container.clickable, [aria-label*='редакторе' i], [aria-label*='editor' i]").all()
+    if not tiles:
+        raise RuntimeError("В проекте Google Flow нет кликабельных плиток изображений для открытия в редакторе.")
+
+    try:
+        target_tile = tiles[tile_index]
+    except IndexError:
+        target_tile = tiles[-1]
+
+    target_tile.scroll_into_view_if_needed()
+    target_tile.click(force=True)
+    page.locator("flow-image-stage-editor").first.wait_for(state="visible", timeout=15000)
+
+
+def list_flow_layers(tile_index: int = -1, timeout_sec: int = 15) -> Dict[str, Any]:
+    """
+    Открывает изображение в редакторе Google Flow и возвращает список автоматически
+    определённых сегментов/слоёв (без расхода квот генерации).
+    """
+    with sync_playwright() as p:
+        context, browser, is_headless = get_flow_context(p)
+        try:
+            page = get_or_create_page(context)
+            if not ensure_in_project(page):
+                raise RuntimeError("Не удалось открыть проектную область Google Flow.")
+
+            _open_tile_in_editor(page, tile_index=tile_index)
+
+            try:
+                page.locator("button.segment-box").first.wait_for(state="visible", timeout=timeout_sec * 1000)
+            except Exception:
+                pass
+
+            layers = page.evaluate("""() => {
+                return Array.from(document.querySelectorAll('button.segment-box'))
+                    .map(b => (b.getAttribute('aria-label') || '').trim())
+                    .filter(Boolean);
+            }""")
+
+            return {
+                "success": True,
+                "mode": "headless" if is_headless else "cdp",
+                "tile_index": tile_index,
+                "editor_url": page.url,
+                "layers": layers,
+                "count": len(layers),
+            }
+        finally:
+            if context and not is_cdp_available():
+                context.close()
+            if browser:
+                browser.close()
+
+
 def edit_flow_image(
     prompt: str,
     tile_index: int = -1,
@@ -1024,23 +1097,160 @@ def edit_flow_image(
     aspect_ratio: str = None,
     upscale_2k: bool = False,
     output_dir: str = None,
-    model_name: str = "nano_banana_2.1",
+    model_name: str = "nano_banana_3",
+    layer: Optional[str] = None,
+    edit_mode: str = "edit",
     timeout_sec: int = 90
 ) -> Dict[str, Any]:
     """
-    Вносит правки в существующее изображение или генерирует вариацию на основе промпта и референса.
+    Вносит правки в существующее изображение через редактор Google Flow (включая
+    редактирование по сегментам/слоям: 'edit', 'extract', 'color', 'delete')
+    или генерирует вариацию по референсу.
     """
-    return generate_flow_media(
-        prompt=prompt,
-        output_dir=output_dir,
-        media_type="image",
-        reference_image=reference_image,
-        aspect_ratio=aspect_ratio,
-        upscale_2k=upscale_2k,
-        edit_tile_index=tile_index if not reference_image else None,
-        model_name=model_name,
-        timeout_sec=timeout_sec
-    )
+    if reference_image and not layer:
+        return generate_flow_media(
+            prompt=prompt,
+            output_dir=output_dir,
+            media_type="image",
+            reference_image=reference_image,
+            aspect_ratio=aspect_ratio,
+            upscale_2k=upscale_2k,
+            edit_tile_index=None,
+            model_name=model_name,
+            timeout_sec=timeout_sec
+        )
+
+    out_path = Path(output_dir).resolve() if output_dir else Path.cwd() / "outputs"
+    out_path.mkdir(parents=True, exist_ok=True)
+
+    with sync_playwright() as p:
+        context, browser, is_headless = get_flow_context(p)
+        try:
+            page = get_or_create_page(context)
+            if not ensure_in_project(page):
+                raise RuntimeError("Не удалось открыть проектную область Google Flow.")
+
+            _open_tile_in_editor(page, tile_index=tile_index)
+
+            detected_layers: List[str] = []
+            try:
+                page.locator("button.segment-box").first.wait_for(state="visible", timeout=10000)
+                detected_layers = page.evaluate("""() => {
+                    return Array.from(document.querySelectorAll('button.segment-box'))
+                        .map(b => (b.getAttribute('aria-label') || '').trim())
+                        .filter(Boolean);
+                }""")
+            except Exception:
+                pass
+
+            before_urls = page.evaluate("() => Array.from(document.querySelectorAll('img')).map(i => i.src)")
+
+            if layer:
+                boxes = page.locator("button.segment-box").all()
+                target_box = None
+                target_lower = layer.strip().lower()
+                for b in boxes:
+                    lbl = (b.get_attribute("aria-label") or "").strip()
+                    if lbl.lower() == target_lower:
+                        target_box = b
+                        break
+                if not target_box:
+                    for b in boxes:
+                        lbl = (b.get_attribute("aria-label") or "").strip()
+                        if target_lower in lbl.lower():
+                            target_box = b
+                            break
+                if not target_box:
+                    raise RuntimeError(
+                        f"Слой/сегмент '{layer}' не найден. Доступные слои: {detected_layers}"
+                    )
+
+                selected_label = target_box.get_attribute("aria-label")
+                target_box.click(force=True)
+                page.wait_for_timeout(800)
+                print(f"[+] Выбран слой/сегмент: '{selected_label}'")
+
+                mode_key = (edit_mode or "edit").strip().lower()
+                mode_selectors = {
+                    "edit": "button[aria-label='Изменить'], button[aria-label='Edit']",
+                    "extract": "button[aria-label='Извлечь'], button[aria-label='Extract']",
+                    "color": "button[aria-label='Цвет'], button[aria-label='Color']",
+                    "delete": "button[aria-label='Удалить'], button[aria-label='Delete']",
+                }
+                mode_sel = mode_selectors.get(mode_key, mode_selectors["edit"])
+                mode_btn = page.locator(mode_sel).first
+                if mode_btn.is_visible(timeout=2000):
+                    mode_btn.click(force=True)
+                    page.wait_for_timeout(600)
+                    print(f"[+] Активирован режим слоя: '{mode_key}'")
+            else:
+                edit_pill = page.locator("button.stage-action-pill:has-text('Изменить'), button.stage-action-pill:has-text('Edit')").first
+                if edit_pill.is_visible(timeout=3000):
+                    edit_pill.click(force=True)
+                    page.wait_for_timeout(800)
+
+            textbox = page.locator("div.ProseMirror[role='textbox'], div.ProseMirror").first
+            if prompt and textbox.is_visible(timeout=2500):
+                textbox.click()
+                page.keyboard.press("Control+A")
+                page.keyboard.press("Backspace")
+                page.wait_for_timeout(200)
+                textbox.fill(prompt.strip())
+                page.wait_for_timeout(400)
+
+            submit_btn = page.locator("button[aria-label*='Начать генерацию' i], button:has(mat-icon:has-text('arrow_forward'))").last
+            if submit_btn.is_visible(timeout=1500) and not submit_btn.is_disabled():
+                submit_btn.click()
+                print("[*] Запрос редактирования отправлен в Google Flow...")
+
+            elapsed = 0
+            poll_interval = 2000
+            new_assets = []
+            while elapsed < (timeout_sec * 1000):
+                page.wait_for_timeout(poll_interval)
+                elapsed += poll_interval
+                after_imgs = page.evaluate("() => Array.from(document.querySelectorAll('img')).map(i => i.src)")
+                diff = [
+                    src for src in after_imgs
+                    if src not in before_urls and ("flow-content.google" in src or "/asb/" in src)
+                ]
+                if diff:
+                    new_assets = diff
+                    break
+                sys.stdout.write(".")
+                sys.stdout.flush()
+
+            if not new_assets:
+                raise TimeoutError(f"Редактирование не завершилось за {timeout_sec} сек.")
+
+            saved_files = []
+            timestamp = int(time.time())
+            for idx, asset_url in enumerate(new_assets[:1], 1):
+                dest = out_path / f"flow_edit_{timestamp}_{idx}.png"
+                if download_asset_via_browser(page, asset_url, dest) and dest.exists() and dest.stat().st_size > 0:
+                    saved_files.append(str(dest))
+                    if upscale_2k:
+                        dest_2k = out_path / f"flow_edit_2k_{timestamp}_{idx}.png"
+                        if upscale_image_fast_2k(dest, dest_2k):
+                            saved_files.append(str(dest_2k))
+
+            return {
+                "success": len(saved_files) > 0,
+                "mode": "headless" if is_headless else "cdp",
+                "action": "edit_image",
+                "tile_index": tile_index,
+                "layer": layer,
+                "edit_mode": edit_mode if layer else "edit",
+                "detected_layers": detected_layers,
+                "prompt": prompt,
+                "files": saved_files,
+                "count": len(saved_files),
+            }
+        finally:
+            if context and not is_cdp_available():
+                context.close()
+            if browser:
+                browser.close()
 
 def finalize_asset(
     target_path: str,

@@ -42,7 +42,14 @@ def main():
     parser.add_argument("--video", action="store_true", help="Генерировать видео (Veo) вместо изображения")
     
     # V3/V4 Studio Pipeline опции
-    parser.add_argument("--aspect-ratio", type=str, default=None, choices=["16:9", "9:16", "1:1", "4:3", "3:4"], help="Соотношение сторон")
+    parser.add_argument(
+        "--aspect-ratio",
+        type=str,
+        default=None,
+        choices=["16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "3:2", "2:3", "4:5", "5:4", "4:1", "1:4", "8:1", "1:8"],
+        help="Соотношение сторон",
+    )
+    parser.add_argument("--model", type=str, default=None, help="Модель генерации (напр. nano_banana_3, nano_banana_2.1, nano_banana_2_lite, omni_1.2_flash, veo_3.1_lite)")
     parser.add_argument("--camera", type=str, default=None, help="Движение камеры (pan_left, pan_right, tilt_up, tilt_down, zoom_in, zoom_out, orbit, static)")
     parser.add_argument("--batch-count", type=int, default=1, choices=[1, 2, 3, 4], help="Количество генерируемых вариантов (1..4)")
     parser.add_argument("--mute", action="store_true", help="Отключить звук в генерируемом видео Veo")
@@ -51,6 +58,9 @@ def main():
     parser.add_argument("--tile-index", type=int, default=None, help="Индекс плитки для операций апскейла или редактирования (-1 для последней)")
     parser.add_argument("--edit-tile", type=int, default=None, help="Индекс плитки для внесения правок / создания вариации (-1 для последней)")
     parser.add_argument("--regenerate-tile", type=int, default=None, help="Индекс плитки для повторной генерации (-1 для последней)")
+    parser.add_argument("--list-layers", type=int, default=None, help="Получить список сегментов/слоёв изображения в редакторе (-1 для последнего)")
+    parser.add_argument("--layer", type=str, default=None, help="Название сегмента/слоя для точечного редактирования")
+    parser.add_argument("--edit-mode", type=str, default="edit", choices=["edit", "extract", "color", "delete"], help="Режим редактирования слоя")
     parser.add_argument("--list-projects", action="store_true", help="Вывести список проектов Google Flow")
     parser.add_argument("--create-project", type=str, default=None, help="Создать новый проект Google Flow с указанным именем")
     
@@ -76,6 +86,15 @@ def main():
             data = json.loads(status_json)
             print(f"Статус Google Flow: {data.get('status')} | CDP: {data.get('cdp_active')} | Auth: {data.get('headless_auth_saved')}")
             print(f"Инфо: {data.get('message')}")
+        return
+
+    # Сценарий: Список слоёв изображения
+    if args.list_layers is not None:
+        res = engine.list_flow_layers(tile_index=args.list_layers, timeout_sec=args.timeout)
+        if args.json:
+            print(json.dumps(res, ensure_ascii=False, indent=2))
+        else:
+            print(f"[*] Найдено слоёв: {res.get('count', 0)} -> {res.get('layers', [])}")
         return
 
     # Сценарий: Список проектов
@@ -168,26 +187,41 @@ def main():
             print(f"[SUCCESS] Frames-to-Video сгенерировано: {res.get('files', [])}")
         return
 
-    # Сценарий 5: Стандартная генерация / Редактирование
-    if not args.prompt:
-        print("[ERROR] Не указан обязательный аргумент --prompt", file=sys.stderr)
-        sys.exit(1)
-
+    # Сценарий 5: Редактирование (включая слои) или стандартная генерация
     edit_idx = args.edit_tile if args.edit_tile is not None else args.tile_index
-    res = engine.generate_flow_media(
-        prompt=args.prompt,
-        output_dir=args.out,
-        media_type="video" if args.video else "image",
-        reference_image=args.reference,
-        aspect_ratio=args.aspect_ratio,
-        camera_motion=args.camera,
-        batch_count=args.batch_count,
-        mute_audio=args.mute,
-        expand_prompt_flag=args.expand,
-        upscale_2k=args.upscale_2k,
-        edit_tile_index=edit_idx,
-        timeout_sec=args.timeout
-    )
+    if args.layer is not None or args.edit_tile is not None:
+        res = engine.edit_flow_image(
+            prompt=args.prompt,
+            tile_index=edit_idx if edit_idx is not None else -1,
+            reference_image=args.reference,
+            aspect_ratio=args.aspect_ratio,
+            upscale_2k=args.upscale_2k,
+            output_dir=args.out,
+            model_name=args.model or "nano_banana_3",
+            layer=args.layer,
+            edit_mode=args.edit_mode,
+            timeout_sec=args.timeout
+        )
+    else:
+        if not args.prompt:
+            print("[ERROR] Не указан обязательный аргумент --prompt", file=sys.stderr)
+            sys.exit(1)
+
+        res = engine.generate_flow_media(
+            prompt=args.prompt,
+            output_dir=args.out,
+            media_type="video" if args.video else "image",
+            reference_image=args.reference,
+            aspect_ratio=args.aspect_ratio,
+            camera_motion=args.camera,
+            batch_count=args.batch_count,
+            mute_audio=args.mute,
+            expand_prompt_flag=args.expand,
+            upscale_2k=args.upscale_2k,
+            edit_tile_index=edit_idx,
+            model_name=args.model,
+            timeout_sec=args.timeout
+        )
 
     if args.json:
         print(json.dumps(res, ensure_ascii=False, indent=2))

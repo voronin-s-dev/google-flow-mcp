@@ -5,14 +5,27 @@ Google Flow MCP — Prompt Expander & Cinematic Director
 
 from typing import Optional, Dict
 
-ASPECT_RATIOS = ["16:9", "9:16", "1:1", "4:3", "3:4"]
+ASPECT_RATIOS = [
+    "16:9", "9:16", "1:1", "4:3", "3:4",
+    "21:9", "3:2", "2:3", "4:5", "5:4",
+    "4:1", "1:4", "8:1", "1:8"
+]
 
 ASPECT_FRAMING: Dict[str, str] = {
     "16:9": "widescreen 16:9 cinematic framing",
     "9:16": "vertical 9:16 mobile composition",
     "1:1": "centered 1:1 square framing",
     "4:3": "classic 4:3 ratio composition",
-    "3:4": "vertical 3:4 portrait ratio composition"
+    "3:4": "vertical 3:4 portrait ratio composition",
+    "21:9": "ultra-wide 21:9 cinema aspect ratio",
+    "3:2": "classic 3:2 photo aspect ratio",
+    "2:3": "vertical 2:3 poster aspect ratio",
+    "4:5": "vertical 4:5 social media framing",
+    "5:4": "classic 5:4 print aspect ratio",
+    "4:1": "wide 4:1 panoramic banner composition",
+    "1:4": "tall 1:4 vertical banner composition",
+    "8:1": "ultra-wide 8:1 banner composition",
+    "1:8": "ultra-tall 1:8 skyscraper banner composition"
 }
 
 CAMERA_MOTIONS: Dict[str, str] = {
@@ -92,21 +105,15 @@ def validate_aspect_ratio(aspect_ratio: Optional[str]) -> Optional[str]:
     """Проверяет и строго нормализует соотношение сторон. Возвращает None, если некорректно."""
     if not aspect_ratio:
         return None
-    cleaned = str(aspect_ratio).strip().lower()
-    mapping = {
-        "16:9": "16:9",
-        "16/9": "16:9",
+    cleaned = str(aspect_ratio).strip().lower().replace("/", ":")
+    aliases = {
         "landscape": "16:9",
         "horizontal": "16:9",
-        "9:16": "9:16",
-        "9/16": "9:16",
         "portrait": "9:16",
         "vertical": "9:16",
-        "1:1": "1:1",
         "square": "1:1",
-        "4:3": "4:3",
-        "4/3": "4:3",
-        "3:4": "3:4",
-        "3/4": "3:4"
+        "cinema": "21:9",
+        "panorama": "4:1",
     }
-    return mapping.get(cleaned, None)
+    normalized = aliases.get(cleaned, cleaned)
+    return normalized if normalized in ASPECT_RATIOS else None

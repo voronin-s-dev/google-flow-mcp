@@ -10,6 +10,7 @@ from engine import (
     extend_flow_video,
     upscale_flow_image,
     edit_flow_image,
+    list_flow_layers,
     finalize_asset,
     regenerate_flow_tile,
     list_flow_projects,
@@ -103,7 +104,7 @@ def flow_generate_image(
     reference_image: str = "",
     aspect_ratio: str = "",
     batch_count: int = 1,
-    model_name: str = "nano_banana_2.1",
+    model_name: str = "nano_banana_3",
     expand_prompt: bool = False,
     upscale_2k: bool = False,
     output_dir: str = "",
@@ -114,9 +115,9 @@ def flow_generate_image(
     
     :param prompt: Детальный промпт на английском языке (стиль, освещение, композиция, детали).
     :param reference_image: Локальный путь к изображению-референсу для генерации (Image-to-Image / Style).
-    :param aspect_ratio: Желаемое соотношение сторон: '16:9', '9:16', '1:1', '4:3', '3:4'.
+    :param aspect_ratio: Желаемое соотношение сторон: '16:9', '9:16', '1:1', '4:3', '3:4', '21:9', '3:2', '2:3', '4:5', '5:4', '4:1', '1:4', '8:1', '1:8'.
     :param batch_count: Количество генерируемых вариантов за один вызов: 1, 2, 3 или 4 (по умолчанию 1).
-    :param model_name: Модель: 'nano_banana_2.1', 'nano_banana_pro', 'nano_banana_2_lite'.
+    :param model_name: Модель: 'nano_banana_3', 'nano_banana_2.1', 'nano_banana_2_lite'.
     :param expand_prompt: Если True, автоматически расширяет промпт стилистическими и световыми модификаторами.
     :param upscale_2k: Если True, сразу запрашивает и сохраняет 2K версию изображения.
     :param output_dir: Папка для сохранения сгенерированных файлов (по умолчанию: ./outputs).
@@ -167,19 +168,23 @@ def flow_generate_video(
     reference_image: str = "",
     aspect_ratio: str = "",
     camera_motion: str = "",
+    batch_count: int = 1,
+    model_name: str = "omni_1.2_flash",
     mute_audio: bool = False,
     expand_prompt: bool = False,
     output_dir: str = "",
     timeout_seconds: int = 150
 ) -> str:
     """
-    Сгенерировать кинематографичное видео через Google Flow (Veo) в фоне.
+    Сгенерировать кинематографичное видео через Google Flow (Omni 1.2 Flash / Veo) в фоне.
     
     :param prompt: Детальный кинематографичный промпт на английском языке (движение камеры, действие, свет).
     :param reference_image: Локальный путь к изображению для стартового кадра / референса видео.
-    :param aspect_ratio: Желаемое соотношение сторон: '16:9', '9:16', '1:1', '4:3', '3:4'.
+    :param aspect_ratio: Желаемое соотношение сторон: '16:9', '9:16'.
     :param camera_motion: Движение камеры: 'pan_left', 'pan_right', 'tilt_up', 'tilt_down', 'zoom_in', 'zoom_out', 'orbit', 'static'.
-    :param mute_audio: Если True, отключает звук генерации Veo ('Вернуть видео без звука').
+    :param batch_count: Количество генерируемых вариантов видео: 1, 2, 3 или 4 (по умолчанию 1).
+    :param model_name: Модель видео: 'omni_1.2_flash' (по умолчанию), 'veo_3.1_lite'.
+    :param mute_audio: Если True, отключает звук генерации видео.
     :param expand_prompt: Если True, автоматически расширяет промпт кинематографическими модификаторами.
     :param output_dir: Папка для сохранения сгенерированных файлов (по умолчанию: ./outputs).
     :param timeout_seconds: Максимальное время ожидания генерации (по умолчанию 150 секунд).
@@ -192,6 +197,8 @@ def flow_generate_video(
             reference_image=reference_image if reference_image else None,
             aspect_ratio=aspect_ratio if aspect_ratio else None,
             camera_motion=camera_motion if camera_motion else None,
+            batch_count=batch_count,
+            model_name=model_name,
             mute_audio=mute_audio,
             expand_prompt_flag=expand_prompt,
             timeout_sec=timeout_seconds
@@ -202,8 +209,8 @@ def flow_generate_video(
                 prompt=prompt,
                 aspect_ratio=aspect_ratio or "16:9",
                 media_type="video",
-                batch_count=1,
-                status_label="Видео Veo готово",
+                batch_count=batch_count,
+                status_label="Видео готово",
                 tile_index=-1,
             )
         return json.dumps(result, ensure_ascii=False, indent=2)
@@ -338,23 +345,28 @@ def flow_upscale_image(
     )
 )
 def flow_edit_image(
-    prompt: str,
+    prompt: str = "",
     tile_index: int = -1,
     reference_image: str = "",
     aspect_ratio: str = "",
-    model_name: str = "nano_banana_2.1",
+    model_name: str = "nano_banana_3",
+    layer: str = "",
+    edit_mode: str = "edit",
     upscale_2k: bool = False,
     output_dir: str = "",
     timeout_seconds: int = 90
 ) -> str:
     """
-    Внести правки в ранее сгенерированное изображение или сгенерировать вариацию по референсу.
+    Внести правки в ранее сгенерированное изображение, отредактировать конкретный слой/сегмент
+    или сгенерировать вариацию по референсу.
     
-    :param prompt: Описание изменений или уточняющий промпт на английском языке.
+    :param prompt: Описание изменений или уточняющий промпт на английском языке (для edit_mode='delete'/'extract' можно оставить пустым).
     :param tile_index: Индекс плитки с исходным изображением (-1 для последнего сгенерированного).
     :param reference_image: Локальный путь к новому референсному изображению (если заменяет плитку).
-    :param aspect_ratio: Новое соотношение сторон: '16:9', '9:16', '1:1', '4:3'.
-    :param model_name: Модель: 'nano_banana_2.1', 'nano_banana_pro', 'nano_banana_2_lite'.
+    :param aspect_ratio: Новое соотношение сторон.
+    :param model_name: Модель: 'nano_banana_3', 'nano_banana_2.1', 'nano_banana_2_lite'.
+    :param layer: Название сегмента/слоя из flow_list_layers (напр. 'Person', 'Exercise ball', 'Wall') для точечного редактирования.
+    :param edit_mode: Режим редактирования слоя: 'edit' (изменить), 'extract' (извлечь), 'color' (цвет), 'delete' (удалить).
     :param upscale_2k: Если True, запрашивает результат в разрешении 2K.
     :param output_dir: Папка для сохранения файлов (по умолчанию: ./outputs).
     :param timeout_seconds: Максимальное время ожидания (по умолчанию 90 секунд).
@@ -368,6 +380,8 @@ def flow_edit_image(
             upscale_2k=upscale_2k,
             output_dir=output_dir if output_dir else None,
             model_name=model_name,
+            layer=layer if layer else None,
+            edit_mode=edit_mode,
             timeout_sec=timeout_seconds
         )
         if isinstance(result, dict) and result.get("files"):
@@ -386,6 +400,35 @@ def flow_edit_image(
             "success": False,
             "error": str(e),
             "prompt": prompt,
+            "tile_index": tile_index
+        }, ensure_ascii=False, indent=2)
+
+@app.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=True,
+        destructiveHint=False,
+        idempotentHint=True,
+        openWorldHint=True
+    )
+)
+def flow_list_layers(
+    tile_index: int = -1,
+    timeout_seconds: int = 15
+) -> str:
+    """
+    Открывает изображение в редакторе Google Flow и возвращает список автоматически
+    определённых слоёв/сегментов (без расхода квот генерации).
+    
+    :param tile_index: Индекс плитки изображения (-1 для последнего сгенерированного).
+    :param timeout_seconds: Максимальное время ожидания поиска сегментов (по умолчанию 15 секунд).
+    """
+    try:
+        result = list_flow_layers(tile_index=tile_index, timeout_sec=timeout_seconds)
+        return json.dumps(result, ensure_ascii=False, indent=2)
+    except Exception as e:
+        return json.dumps({
+            "success": False,
+            "error": str(e),
             "tile_index": tile_index
         }, ensure_ascii=False, indent=2)
 
@@ -524,10 +567,48 @@ def flow_create_project(
             "name": name
         }, ensure_ascii=False, indent=2)
 
+def _patch_proactor_self_pipe() -> None:
+    """Guard Windows ProactorEventLoop against 100% CPU spin when self-pipe hits EOF."""
+    if sys.platform != "win32":
+        return
+    import time
+    from asyncio import proactor_events
+
+    cls = proactor_events.BaseProactorEventLoop
+    if getattr(cls._loop_self_reading, "_eof_guarded", False):
+        return
+
+    orig = cls._loop_self_reading
+
+    def _safe_loop_self_reading(self, f=None):
+        if f is not None and f.done() and not f.cancelled() and f.exception() is None:
+            if f.result() == b"":
+                now = time.monotonic()
+                history = getattr(self, "_self_pipe_eof_times", None)
+                if history is None:
+                    history = []
+                    self._self_pipe_eof_times = history
+                history[:] = [t for t in history if now - t < 10.0]
+                if len(history) < 3 and not self.is_closed():
+                    history.append(now)
+                    try:
+                        self._close_self_pipe()
+                        self._make_self_pipe()
+                        orig(self, None)
+                        return
+                    except Exception:
+                        pass
+                return
+        return orig(self, f)
+
+    _safe_loop_self_reading._eof_guarded = True
+    cls._loop_self_reading = _safe_loop_self_reading
+
 if __name__ == "__main__":
     if hasattr(sys.stdout, "buffer") and sys.stdout.encoding and sys.stdout.encoding.lower() != 'utf-8':
         try:
             sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')
         except Exception:
             pass
+    _patch_proactor_self_pipe()
     app.run(transport="stdio")

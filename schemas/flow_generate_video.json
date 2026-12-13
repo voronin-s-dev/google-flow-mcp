@@ -1,6 +1,6 @@
 {
   "name": "flow_generate_video",
-  "description": "\nСгенерировать кинематографичное видео через Google Flow (Veo) в фоне.\n\n:param prompt: Детальный кинематографичный промпт на английском языке (движение камеры, действие, свет).\n:param reference_image: Локальный путь к изображению для стартового кадра / референса видео.\n:param aspect_ratio: Желаемое соотношение сторон: '16:9', '9:16', '1:1', '4:3', '3:4'.\n:param camera_motion: Движение камеры: 'pan_left', 'pan_right', 'tilt_up', 'tilt_down', 'zoom_in', 'zoom_out', 'orbit', 'static'.\n:param mute_audio: Если True, отключает звук генерации Veo ('Вернуть видео без звука').\n:param expand_prompt: Если True, автоматически расширяет промпт кинематографическими модификаторами.\n:param output_dir: Папка для сохранения сгенерированных файлов (по умолчанию: ./outputs).\n:param timeout_seconds: Максимальное время ожидания генерации (по умолчанию 150 секунд).\n",
+  "description": "\nСгенерировать кинематографичное видео через Google Flow (Omni 1.2 Flash / Veo) в фоне.\n\n:param prompt: Детальный кинематографичный промпт на английском языке (движение камеры, действие, свет).\n:param reference_image: Локальный путь к изображению для стартового кадра / референса видео.\n:param aspect_ratio: Желаемое соотношение сторон: '16:9', '9:16'.\n:param camera_motion: Движение камеры: 'pan_left', 'pan_right', 'tilt_up', 'tilt_down', 'zoom_in', 'zoom_out', 'orbit', 'static'.\n:param batch_count: Количество генерируемых вариантов видео: 1, 2, 3 или 4 (по умолчанию 1).\n:param model_name: Модель видео: 'omni_1.2_flash' (по умолчанию), 'veo_3.1_lite'.\n:param mute_audio: Если True, отключает звук генерации видео.\n:param expand_prompt: Если True, автоматически расширяет промпт кинематографическими модификаторами.\n:param output_dir: Папка для сохранения сгенерированных файлов (по умолчанию: ./outputs).\n:param timeout_seconds: Максимальное время ожидания генерации (по умолчанию 150 секунд).\n",
   "parameters": {
     "properties": {
       "prompt": {
@@ -20,6 +20,16 @@
       "camera_motion": {
         "default": "",
         "title": "Camera Motion",
+        "type": "string"
+      },
+      "batch_count": {
+        "default": 1,
+        "title": "Batch Count",
+        "type": "integer"
+      },
+      "model_name": {
+        "default": "omni_1.2_flash",
+        "title": "Model Name",
         "type": "string"
       },
       "mute_audio": {

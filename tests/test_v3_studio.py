@@ -22,6 +22,17 @@ def test_aspect_ratio_validation():
     assert validate_aspect_ratio("1:1") == "1:1"
     assert validate_aspect_ratio("square") == "1:1"
     assert validate_aspect_ratio("4:3") == "4:3"
+    assert validate_aspect_ratio("3:4") == "3:4"
+    assert validate_aspect_ratio("21:9") == "21:9"
+    assert validate_aspect_ratio("3:2") == "3:2"
+    assert validate_aspect_ratio("2:3") == "2:3"
+    assert validate_aspect_ratio("4:5") == "4:5"
+    assert validate_aspect_ratio("5:4") == "5:4"
+    assert validate_aspect_ratio("4:1") == "4:1"
+    assert validate_aspect_ratio("1:4") == "1:4"
+    assert validate_aspect_ratio("8:1") == "8:1"
+    assert validate_aspect_ratio("1:8") == "1:8"
+    assert len(ASPECT_RATIOS) == 14
     assert validate_aspect_ratio(None) is None
     assert validate_aspect_ratio("invalid_ratio") is None
 
