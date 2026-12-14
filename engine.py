@@ -94,9 +94,31 @@ def get_or_create_page(context):
         pass
     return page
 
+def _open_projects_tab(page) -> None:
+    """Переключает главную страницу Google Flow на вкладку 'Проекты' / 'Projects', если она не активна."""
+    if page.locator("a[href*='/project/']").first.is_visible(timeout=1200):
+        return
+    if page.locator("button:has-text('Новый проект'), button:has-text('New project')").first.is_visible(timeout=500):
+        return
+
+    proj_tab = page.locator(
+        "button:has-text('Проекты'), button:has-text('Projects'), button:has(mat-icon:has-text('grid_view'))"
+    ).first
+    if proj_tab.is_visible(timeout=4000):
+        proj_tab.click(force=True)
+        try:
+            page.locator(
+                "a[href*='/project/'], button:has-text('Новый проект'), button:has-text('New project')"
+            ).first.wait_for(state="visible", timeout=5000)
+        except Exception:
+            page.wait_for_timeout(1500)
+
+
 def ensure_in_project(page) -> bool:
     if "/project/" in page.url:
         return True
+
+    _open_projects_tab(page)
 
     # 1. Поиск существующих карточек проектов
     cards = page.locator("a[href*='/project/']").all()
@@ -109,8 +131,10 @@ def ensure_in_project(page) -> bool:
         except Exception:
             pass
 
-    # 2. Поиск кнопки "Новый проект"
-    new_proj_btn = page.get_by_role("button", name="Новый проект").or_(page.get_by_text("Новый проект")).first
+    # 2. Поиск кнопки "Новый проект" / "New project"
+    new_proj_btn = page.locator(
+        "button:has-text('Новый проект'), button:has-text('New project'), [aria-label*='Новый проект' i], [aria-label*='New project' i]"
+    ).first
     if new_proj_btn.is_visible(timeout=3000):
         new_proj_btn.click()
         try:
@@ -1408,7 +1432,8 @@ def list_flow_projects() -> List[Dict[str, Any]]:
         try:
             page = context.pages[0] if context.pages else context.new_page()
             page.goto(FLOW_URL, wait_until="domcontentloaded", timeout=25000)
-            page.wait_for_timeout(3000)
+            page.wait_for_timeout(2000)
+            _open_projects_tab(page)
 
             projects = page.evaluate('''() => {
                 const links = Array.from(document.querySelectorAll('a[href*="/project/"]'));
@@ -1447,9 +1472,10 @@ def create_flow_project(name: str = "") -> Dict[str, Any]:
         try:
             page = context.pages[0] if context.pages else context.new_page()
             page.goto(FLOW_URL, wait_until="domcontentloaded", timeout=25000)
-            page.wait_for_timeout(2500)
+            page.wait_for_timeout(2000)
+            _open_projects_tab(page)
 
-            new_btn = page.locator("button:has-text('Новый проект'), [aria-label*='Новый проект' i], button.new-project-btn").first
+            new_btn = page.locator("button:has-text('Новый проект'), button:has-text('New project'), [aria-label*='Новый проект' i], [aria-label*='New project' i], button.new-project-btn").first
             if not new_btn.is_visible(timeout=3000):
                 raise RuntimeError("Кнопка 'Новый проект' не найдена на главной странице Flow.")
 
